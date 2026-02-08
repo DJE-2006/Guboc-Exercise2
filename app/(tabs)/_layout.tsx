@@ -1,36 +1,70 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import React, { useState } from 'react';
-import { 
+import {
+  Dimensions,
   SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
-  View,
-  Dimensions,
+  View
 } from 'react-native';
-import { questions, type Question } from './questions';
+import { questions as defaultQuestions, type Question } from './questions';
 
 type ScreenType = 'home' | 'quiz' | 'results';
 type UserAnswersType = Record<string, string | string[]>;
+type TabType = 'preview' | 'settings';
 
 const { width } = Dimensions.get('window');
 
 export default function App() {
   const [screen, setScreen] = useState<ScreenType>('home');
+  const [activeTab, setActiveTab] = useState<TabType>('preview');
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<UserAnswersType>({});
   const [currentScore, setCurrentScore] = useState(0);
   const [highestScore, setHighestScore] = useState(0);
   const [quizHistory, setQuizHistory] = useState<number[]>([]);
+  const [quizzes, setQuizzes] = useState<Question[]>(defaultQuestions);
+  const [timerSeconds, setTimerSeconds] = useState(300); // 5 minutes default
+  const [timeRemaining, setTimeRemaining] = useState(timerSeconds);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
+  const [newQuestion, setNewQuestion] = useState<Partial<Question>>({
+    id: '',
+    question: '',
+    type: 'radio',
+    choices: { a: '', b: '', c: '', d: '' },
+    answer: 'a',
+  });
 
   const startQuiz = () => {
     setScreen('quiz');
     setCurrentQuestionIndex(0);
     setUserAnswers({});
     setCurrentScore(0);
+    setTimeRemaining(timerSeconds);
   };
+
+  // Timer effect
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+
+    if (screen === 'quiz' && timeRemaining > 0) {
+      interval = setInterval(() => {
+        setTimeRemaining(prev => {
+          const newTime = prev - 1;
+          if (newTime === 0) {
+            // Auto-submit when timer ends
+            finishQuiz();
+          }
+          return Math.max(0, newTime);
+        });
+      }, 1000);
+    }
+
+    return () => clearInterval(interval);
+  }, [screen, timeRemaining]);
 
   const selectAnswer = (questionId: string, answer: string) => {
     const currentQuestion = questions[currentQuestionIndex];
@@ -73,7 +107,7 @@ export default function App() {
 
   const finishQuiz = () => {
     let score = 0;
-    questions.forEach((question: Question) => {
+    quizzes.forEach((question: Question) => {
       const userAnswer = userAnswers[question.id];
       
       if (question.type === 'checkbox') {
@@ -93,6 +127,50 @@ export default function App() {
     }
     setQuizHistory([...quizHistory, score]);
     setScreen('results');
+  };
+
+  const saveQuestion = () => {
+    if (!newQuestion.id || !newQuestion.question) {
+      Alert.alert('Error', 'Please fill in all required fields');
+      return;
+    }
+
+    if (editingQuestion) {
+      // Update existing question
+      const updatedQuizzes = quizzes.map(q => 
+        q.id === editingQuestion.id ? (newQuestion as Question) : q
+      );
+      setQuizzes(updatedQuizzes);
+    } else {
+      // Add new question
+      setQuizzes([...quizzes, newQuestion as Question]);
+    }
+
+    setNewQuestion({
+      id: '',
+      question: '',
+      type: 'radio',
+      choices: { a: '', b: '', c: '', d: '' },
+      answer: 'a',
+    });
+    setEditingQuestion(null);
+    setShowAddModal(false);
+  };
+
+  const deleteQuestion = (id: string) => {
+    setQuizzes(quizzes.filter(q => q.id !== id));
+  };
+
+  const editQuestion = (question: Question) => {
+    setNewQuestion(question);
+    setEditingQuestion(question);
+    setShowAddModal(true);
+  };
+
+  const formatTime = (seconds: number): string => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
   const isAnswerSelected = (questionId: string, answer: string) => {
@@ -124,7 +202,7 @@ export default function App() {
     }
   };
 
-  const currentQuestion = questions[currentQuestionIndex];
+  const currentQuestion = quizzes[currentQuestionIndex];
 
   // Welcome Screen
   if (screen === 'home') {
@@ -150,58 +228,334 @@ export default function App() {
           </View>
         </View>
 
-        <ScrollView style={styles.mainContent} showsVerticalScrollIndicator={false}>
-          <View style={styles.welcomeSection}>
-            <View style={styles.welcomeCard}>
-              <Text style={styles.welcomeTitle}>Welcome to the Quiz</Text>
-              <View style={styles.divider} />
-              
-              <View style={styles.infoRow}>
-                <View style={styles.infoItem}>
-                  <Text style={styles.infoLabel}>Total Questions</Text>
-                  <Text style={styles.infoValue}>{questions.length}</Text>
+        {/* Tab Navigation */}
+        <View style={styles.tabNavigation}>
+          <TouchableOpacity
+            style={[styles.tabButton, activeTab === 'preview' && styles.tabButtonActive]}
+            onPress={() => setActiveTab('preview')}
+          >
+            <Text style={[styles.tabButtonText, activeTab === 'preview' && styles.tabButtonTextActive]}>
+              Preview Quiz
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.tabButton, activeTab === 'settings' && styles.tabButtonActive]}
+            onPress={() => setActiveTab('settings')}
+          >
+            <Text style={[styles.tabButtonText, activeTab === 'settings' && styles.tabButtonTextActive]}>
+              Quiz Settings
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Preview Quiz Tab */}
+        {activeTab === 'preview' && (
+          <ScrollView style={styles.mainContent} showsVerticalScrollIndicator={false}>
+            <View style={styles.welcomeSection}>
+              <View style={styles.welcomeCard}>
+                <Text style={styles.welcomeTitle}>Welcome to the Quiz</Text>
+                <View style={styles.divider} />
+                
+                <View style={styles.infoRow}>
+                  <View style={styles.infoItem}>
+                    <Text style={styles.infoLabel}>Total Questions</Text>
+                    <Text style={styles.infoValue}>{quizzes.length}</Text>
+                  </View>
+                  <View style={styles.infoDivider} />
+                  <View style={styles.infoItem}>
+                    <Text style={styles.infoLabel}>Time Limit</Text>
+                    <Text style={styles.infoValue}>{Math.ceil(timerSeconds / 60)} min</Text>
+                  </View>
                 </View>
-                <View style={styles.infoDivider} />
-                <View style={styles.infoItem}>
-                  <Text style={styles.infoLabel}>Estimated Time</Text>
-                  <Text style={styles.infoValue}>{Math.ceil(questions.length * 1.5)} min</Text>
+
+                <View style={styles.instructionsBox}>
+                  <Text style={styles.instructionsTitle}>Instructions:</Text>
+                  <Text style={styles.instructionText}>• Read each question carefully</Text>
+                  <Text style={styles.instructionText}>• Select the most appropriate answer(s)</Text>
+                  <Text style={styles.instructionText}>• You can navigate back to review answers</Text>
+                  <Text style={styles.instructionText}>• Submit when you're confident with your answers</Text>
+                  <Text style={styles.instructionText}>• Quiz auto-submits when timer ends</Text>
+                </View>
+
+                <TouchableOpacity style={styles.beginButton} onPress={startQuiz}>
+                  <Text style={styles.beginButtonText}>Begin Assessment</Text>
+                </TouchableOpacity>
+              </View>
+
+              {quizHistory.length > 0 && (
+                <View style={styles.performanceCard}>
+                  <Text style={styles.performanceTitle}>Your Performance History</Text>
+                  <View style={styles.performanceStats}>
+                    <View style={styles.statBox}>
+                      <Text style={styles.statLabel}>Attempts</Text>
+                      <Text style={styles.statValue}>{quizHistory.length}</Text>
+                    </View>
+                    <View style={styles.statBox}>
+                      <Text style={styles.statLabel}>Best Score</Text>
+                      <Text style={styles.statValue}>{highestScore}/{quizzes.length}</Text>
+                    </View>
+                    <View style={styles.statBox}>
+                      <Text style={styles.statLabel}>Average</Text>
+                      <Text style={styles.statValue}>{averageScore}/{quizzes.length}</Text>
+                    </View>
+                  </View>
+                </View>
+              )}
+            </View>
+          </ScrollView>
+        )}
+
+        {/* Quiz Settings Tab */}
+        {activeTab === 'settings' && (
+          <ScrollView style={styles.mainContent} showsVerticalScrollIndicator={false}>
+            <View style={styles.settingsSection}>
+              {/* Timer Settings */}
+              <View style={styles.settingsCard}>
+                <Text style={styles.settingsTitle}>Timer Settings</Text>
+                <View style={styles.divider} />
+                
+                <View style={styles.timerRow}>
+                  <Text style={styles.timerLabel}>Time Limit (minutes):</Text>
+                  <View style={styles.timerInputContainer}>
+                    <TouchableOpacity 
+                      style={styles.timerButton}
+                      onPress={() => setTimerSeconds(Math.max(60, timerSeconds - 60))}
+                    >
+                      <Text style={styles.timerButtonText}>−</Text>
+                    </TouchableOpacity>
+                    <TextInput
+                      style={styles.timerInput}
+                      value={String(timerSeconds / 60)}
+                      keyboardType="number-pad"
+                      onChangeText={(text) => {
+                        const minutes = parseInt(text) || 0;
+                        setTimerSeconds(Math.max(60, minutes * 60));
+                      }}
+                    />
+                    <TouchableOpacity 
+                      style={styles.timerButton}
+                      onPress={() => setTimerSeconds(timerSeconds + 60)}
+                    >
+                      <Text style={styles.timerButtonText}>+</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </View>
 
-              <View style={styles.instructionsBox}>
-                <Text style={styles.instructionsTitle}>Instructions:</Text>
-                <Text style={styles.instructionText}>• Read each question carefully</Text>
-                <Text style={styles.instructionText}>• Select the most appropriate answer(s)</Text>
-                <Text style={styles.instructionText}>• You can navigate back to review answers</Text>
-                <Text style={styles.instructionText}>• Submit when you're confident with your answers</Text>
-              </View>
+              {/* Quiz Items Management */}
+              <View style={styles.settingsCard}>
+                <View style={styles.quizListHeader}>
+                  <Text style={styles.settingsTitle}>Quiz Items ({quizzes.length})</Text>
+                  <TouchableOpacity 
+                    style={styles.addButton}
+                    onPress={() => {
+                      setNewQuestion({
+                        id: String(quizzes.length + 1),
+                        question: '',
+                        type: 'radio',
+                        choices: { a: '', b: '', c: '', d: '' },
+                        answer: 'a',
+                      });
+                      setEditingQuestion(null);
+                      setShowAddModal(true);
+                    }}
+                  >
+                    <Text style={styles.addButtonText}>+ Add</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.divider} />
 
-              <TouchableOpacity style={styles.beginButton} onPress={startQuiz}>
-                <Text style={styles.beginButtonText}>Begin Assessment</Text>
+                {quizzes.length === 0 ? (
+                  <Text style={styles.emptyText}>No quiz items yet. Add one to get started!</Text>
+                ) : (
+                  <FlatList
+                    scrollEnabled={false}
+                    data={quizzes}
+                    keyExtractor={(item) => item.id}
+                    renderItem={({ item }) => (
+                      <View style={styles.quizItem}>
+                        <View style={styles.quizItemContent}>
+                          <Text style={styles.quizItemNumber}>Q{item.id}</Text>
+                          <View style={styles.quizItemText}>
+                            <Text style={styles.quizItemQuestion} numberOfLines={2}>{item.question}</Text>
+                            <Text style={styles.quizItemType}>{item.type.toUpperCase()}</Text>
+                          </View>
+                        </View>
+                        <View style={styles.quizItemActions}>
+                          <TouchableOpacity 
+                            style={styles.actionButton}
+                            onPress={() => editQuestion(item)}
+                          >
+                            <Text style={styles.actionButtonText}>Edit</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity 
+                            style={[styles.actionButton, styles.deleteButton]}
+                            onPress={() => deleteQuestion(item.id)}
+                          >
+                            <Text style={styles.deleteButtonText}>Delete</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    )}
+                  />
+                )}
+              </View>
+            </View>
+          </ScrollView>
+        )}
+
+        {/* Add/Edit Question Modal */}
+        <Modal
+          visible={showAddModal}
+          transparent={true}
+          animationType="slide"
+          onRequestClose={() => {
+            setShowAddModal(false);
+            setNewQuestion({
+              id: '',
+              question: '',
+              type: 'radio',
+              choices: { a: '', b: '', c: '', d: '' },
+              answer: 'a',
+            });
+            setEditingQuestion(null);
+          }}
+        >
+          <SafeAreaView style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>{editingQuestion ? 'Edit Question' : 'Add Question'}</Text>
+              <TouchableOpacity 
+                onPress={() => {
+                  setShowAddModal(false);
+                  setNewQuestion({
+                    id: '',
+                    question: '',
+                    type: 'radio',
+                    choices: { a: '', b: '', c: '', d: '' },
+                    answer: 'a',
+                  });
+                  setEditingQuestion(null);
+                }}
+              >
+                <Text style={styles.closeButton}>✕</Text>
               </TouchableOpacity>
             </View>
 
-            {quizHistory.length > 0 && (
-              <View style={styles.performanceCard}>
-                <Text style={styles.performanceTitle}>Your Performance History</Text>
-                <View style={styles.performanceStats}>
-                  <View style={styles.statBox}>
-                    <Text style={styles.statLabel}>Attempts</Text>
-                    <Text style={styles.statValue}>{quizHistory.length}</Text>
-                  </View>
-                  <View style={styles.statBox}>
-                    <Text style={styles.statLabel}>Best Score</Text>
-                    <Text style={styles.statValue}>{highestScore}/{questions.length}</Text>
-                  </View>
-                  <View style={styles.statBox}>
-                    <Text style={styles.statLabel}>Average</Text>
-                    <Text style={styles.statValue}>{averageScore}/{questions.length}</Text>
-                  </View>
+            <ScrollView style={styles.modalContent} showsVerticalScrollIndicator={false}>
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Question ID</Text>
+                <TextInput
+                  style={styles.textInput}
+                  placeholder="e.g., 1"
+                  value={newQuestion.id}
+                  onChangeText={(text) => setNewQuestion({...newQuestion, id: text})}
+                  editable={!editingQuestion}
+                />
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Question Text</Text>
+                <TextInput
+                  style={[styles.textInput, styles.textAreaInput]}
+                  placeholder="Enter question text"
+                  value={newQuestion.question}
+                  onChangeText={(text) => setNewQuestion({...newQuestion, question: text})}
+                  multiline
+                  numberOfLines={4}
+                />
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Question Type</Text>
+                <View style={styles.typeButtons}>
+                  {(['radio', 'checkbox', 'truefalse'] as const).map((type) => (
+                    <TouchableOpacity
+                      key={type}
+                      style={[
+                        styles.typeButton,
+                        newQuestion.type === type && styles.typeButtonActive
+                      ]}
+                      onPress={() => setNewQuestion({...newQuestion, type})}
+                    >
+                      <Text style={[
+                        styles.typeButtonText,
+                        newQuestion.type === type && styles.typeButtonTextActive
+                      ]}>
+                        {type.charAt(0).toUpperCase() + type.slice(1)}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
                 </View>
               </View>
-            )}
-          </View>
-        </ScrollView>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Answer Choices</Text>
+                {['a', 'b', 'c', 'd'].map((key) => (
+                  <View key={key} style={styles.choiceInput}>
+                    <Text style={styles.choiceLabel}>{key.toUpperCase()}:</Text>
+                    <TextInput
+                      style={styles.choiceTextInput}
+                      placeholder={`Option ${key.toUpperCase()}`}
+                      value={newQuestion.choices?.[key] || ''}
+                      onChangeText={(text) => setNewQuestion({
+                        ...newQuestion,
+                        choices: {...newQuestion.choices, [key]: text}
+                      })}
+                    />
+                  </View>
+                ))}
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Correct Answer</Text>
+                <View style={styles.answerButtons}>
+                  {['a', 'b', 'c', 'd'].map((key) => (
+                    <TouchableOpacity
+                      key={key}
+                      style={[
+                        styles.answerButton,
+                        newQuestion.answer === key && styles.answerButtonActive
+                      ]}
+                      onPress={() => setNewQuestion({...newQuestion, answer: key})}
+                    >
+                      <Text style={[
+                        styles.answerButtonText,
+                        newQuestion.answer === key && styles.answerButtonTextActive
+                      ]}>
+                        {key.toUpperCase()}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity 
+                  style={styles.saveButton}
+                  onPress={saveQuestion}
+                >
+                  <Text style={styles.saveButtonText}>Save Question</Text>
+                </TouchableOpacity>
+                <TouchableOpacity 
+                  style={styles.cancelButton}
+                  onPress={() => {
+                    setShowAddModal(false);
+                    setNewQuestion({
+                      id: '',
+                      question: '',
+                      type: 'radio',
+                      choices: { a: '', b: '', c: '', d: '' },
+                      answer: 'a',
+                    });
+                    setEditingQuestion(null);
+                  }}
+                >
+                  <Text style={styles.cancelButtonText}>Cancel</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
       </SafeAreaView>
     );
   }
@@ -209,7 +563,8 @@ export default function App() {
   // Quiz Screen
   if (screen === 'quiz') {
     const answeredQuestions = Object.keys(userAnswers).length;
-    const progressPercentage = ((currentQuestionIndex + 1) / questions.length) * 100;
+    const progressPercentage = ((currentQuestionIndex + 1) / quizzes.length) * 100;
+    const timerColor = timeRemaining <= 60 ? '#ef4444' : timeRemaining <= 300 ? '#f59e0b' : '#10b981';
 
     return (
       <SafeAreaView style={styles.container}>
@@ -218,6 +573,11 @@ export default function App() {
         <View style={styles.quizHeader}>
           <View style={styles.quizHeaderTop}>
             <Text style={styles.quizTitle}>Programming Assessment</Text>
+            <View style={[styles.timerDisplay, { borderColor: timerColor }]}>
+              <Text style={[styles.timerText, { color: timerColor }]}>
+                {formatTime(timeRemaining)}
+              </Text>
+            </View>
             <TouchableOpacity 
               style={styles.exitQuizButton}
               onPress={() => setScreen('home')}
@@ -228,7 +588,7 @@ export default function App() {
           
           <View style={styles.progressSection}>
             <View style={styles.progressInfo}>
-              <Text style={styles.progressLabel}>Question {currentQuestionIndex + 1} of {questions.length}</Text>
+              <Text style={styles.progressLabel}>Question {currentQuestionIndex + 1} of {quizzes.length}</Text>
               <Text style={styles.progressPercent}>{Math.round(progressPercentage)}%</Text>
             </View>
             <View style={styles.progressTrack}>
@@ -325,7 +685,7 @@ export default function App() {
 
             <View style={styles.answerStatus}>
               <Text style={styles.answerStatusText}>
-                {answeredQuestions} of {questions.length} answered
+                {answeredQuestions} of {quizzes.length} answered
               </Text>
             </View>
 
@@ -334,7 +694,7 @@ export default function App() {
               onPress={goToNext}
             >
               <Text style={styles.footerButtonTextWhite}>
-                {currentQuestionIndex === questions.length - 1 ? 'Submit →' : 'Next →'}
+                {currentQuestionIndex === quizzes.length - 1 ? 'Submit →' : 'Next →'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -345,7 +705,7 @@ export default function App() {
 
   // Results Screen
   if (screen === 'results') {
-    const percentage = Math.round((currentScore / questions.length) * 100);
+    const percentage = Math.round((currentScore / quizzes.length) * 100);
     const grade = getLetterGrade(percentage);
     const gradeColor = getGradeColor(grade);
 
@@ -389,7 +749,7 @@ export default function App() {
             
             <View style={styles.breakdownRow}>
               <Text style={styles.breakdownLabelBold}>Total Questions</Text>
-              <Text style={styles.breakdownValueBold}>{questions.length}</Text>
+              <Text style={styles.breakdownValueBold}>{quizzes.length}</Text>
             </View>
 
             <View style={styles.accuracyBar}>
@@ -426,7 +786,7 @@ export default function App() {
                 </View>
                 <View style={styles.comparisonItem}>
                   <Text style={styles.comparisonLabel}>Best Score</Text>
-                  <Text style={styles.comparisonValue}>{highestScore}/{questions.length}</Text>
+                  <Text style={styles.comparisonValue}>{highestScore}/{quizzes.length}</Text>
                 </View>
               </View>
             </View>
@@ -495,11 +855,40 @@ const styles = StyleSheet.create({
     color: '#64748b',
     marginTop: 2,
   },
+  // Tab Navigation
+  tabNavigation: {
+    flexDirection: 'row',
+    backgroundColor: '#ffffff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  tabButton: {
+    flex: 1,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
+    alignItems: 'center',
+  },
+  tabButtonActive: {
+    borderBottomColor: '#1e40af',
+  },
+  tabButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  tabButtonTextActive: {
+    color: '#1e40af',
+  },
   // Main Content
   mainContent: {
     flex: 1,
   },
   welcomeSection: {
+    padding: 20,
+  },
+  settingsSection: {
     padding: 20,
   },
   welcomeCard: {
@@ -628,6 +1017,307 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1e40af',
   },
+  // Settings Card
+  settingsCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  settingsTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#1e293b',
+  },
+  timerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 16,
+  },
+  timerLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  timerInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  timerButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    backgroundColor: '#1e40af',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  timerButtonText: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  timerInput: {
+    width: 60,
+    height: 40,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    paddingHorizontal: 10,
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1e293b',
+    textAlign: 'center',
+  },
+  // Quiz List
+  quizListHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  addButton: {
+    backgroundColor: '#1e40af',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  addButtonText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  emptyText: {
+    fontSize: 14,
+    color: '#94a3b8',
+    textAlign: 'center',
+    paddingVertical: 32,
+  },
+  quizItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    backgroundColor: '#f8fafc',
+    borderRadius: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  quizItemContent: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  quizItemNumber: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1e40af',
+    marginTop: 2,
+  },
+  quizItemText: {
+    flex: 1,
+  },
+  quizItemQuestion: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1e293b',
+    marginBottom: 4,
+  },
+  quizItemType: {
+    fontSize: 11,
+    color: '#64748b',
+    fontWeight: '500',
+  },
+  quizItemActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  actionButton: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  actionButtonText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  deleteButton: {
+    backgroundColor: '#fee2e2',
+    borderColor: '#fca5a5',
+  },
+  deleteButtonText: {
+    color: '#dc2626',
+  },
+  // Modal
+  modalContainer: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    backgroundColor: '#ffffff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#1e293b',
+  },
+  closeButton: {
+    fontSize: 24,
+    color: '#64748b',
+  },
+  modalContent: {
+    flex: 1,
+    padding: 20,
+  },
+  formGroup: {
+    marginBottom: 24,
+  },
+  formLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1e293b',
+    marginBottom: 8,
+  },
+  textInput: {
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#1e293b',
+    backgroundColor: '#ffffff',
+  },
+  textAreaInput: {
+    paddingVertical: 12,
+    minHeight: 100,
+    textAlignVertical: 'top',
+  },
+  typeButtons: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  typeButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    alignItems: 'center',
+    backgroundColor: '#f8fafc',
+  },
+  typeButtonActive: {
+    backgroundColor: '#1e40af',
+    borderColor: '#1e40af',
+  },
+  typeButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  typeButtonTextActive: {
+    color: '#ffffff',
+  },
+  choiceInput: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+    gap: 8,
+  },
+  choiceLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+    minWidth: 40,
+  },
+  choiceTextInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#1e293b',
+    backgroundColor: '#ffffff',
+  },
+  answerButtons: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  answerButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    alignItems: 'center',
+    backgroundColor: '#f8fafc',
+  },
+  answerButtonActive: {
+    backgroundColor: '#10b981',
+    borderColor: '#10b981',
+  },
+  answerButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  answerButtonTextActive: {
+    color: '#ffffff',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 32,
+  },
+  saveButton: {
+    flex: 1,
+    backgroundColor: '#1e40af',
+    paddingVertical: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  saveButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  cancelButton: {
+    flex: 1,
+    backgroundColor: '#f1f5f9',
+    paddingVertical: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  cancelButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#475569',
+  },
   // Quiz Screen
   quizHeader: {
     backgroundColor: '#ffffff',
@@ -647,11 +1337,25 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 16,
+    gap: 12,
   },
   quizTitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '700',
     color: '#1e293b',
+    flex: 1,
+  },
+  timerDisplay: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 2,
+    minWidth: 70,
+    alignItems: 'center',
+  },
+  timerText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   exitQuizButton: {
     paddingVertical: 6,
